@@ -1,4 +1,4 @@
-function [protocolName, subjectName] = ProtocolNameGui()
+function [protocolName] = ProtocolNameGui()
     % Create handle structure
     h = struct();
     
@@ -15,24 +15,24 @@ function [protocolName, subjectName] = ProtocolNameGui()
     protocolList = protocolList([protocolList.isdir]); % Get only directories
     protocolList = protocolList(~ismember({protocolList.name}, {'.', '..'})); % Remove . and ..
     protocolNames = {protocolList.name};
-
-    % Get list of available subjects
-    subjectFile = fullfile(protocolDir, 'subjects.txt');
-    if exist(subjectFile, 'file')
-        % Read subject list from file
-        fid = fopen(subjectFile, 'r');
-        subjectList = textscan(fid, '%s', 'Delimiter', '\n', 'Whitespace', '');
-        fclose(fid);
-        subjectNames = subjectList{1};
-        % Remove empty lines
-        subjectNames = subjectNames(~cellfun(@isempty, subjectNames));
-    else
-        % If file doesn't exist, create it with default subject
-        fid = fopen(subjectFile, 'w');
-        fprintf(fid, 'human_test\r\n');
-        fclose(fid);
-        subjectNames = {'human_test'};
-    end
+    % 
+    % % Get list of available subjects
+    % subjectFile = fullfile(protocolDir, 'subjects.txt');
+    % if exist(subjectFile, 'file')
+    %     % Read subject list from file
+    %     fid = fopen(subjectFile, 'r');
+    %     subjectList = textscan(fid, '%s', 'Delimiter', '\n', 'Whitespace', '');
+    %     fclose(fid);
+    %     subjectNames = subjectList{1};
+    %     % Remove empty lines
+    %     subjectNames = subjectNames(~cellfun(@isempty, subjectNames));
+    % else
+    %     % If file doesn't exist, create it with default subject
+    %     fid = fopen(subjectFile, 'w');
+    %     fprintf(fid, 'human_test\r\n');
+    %     fclose(fid);
+    %     subjectNames = {'human_test'};
+    % end
 
     % Protocol Name
     uicontrol('Style', 'text', ...
@@ -46,27 +46,27 @@ function [protocolName, subjectName] = ProtocolNameGui()
         'Units', 'normalized', ...
         'Position', [0.4 0.6 0.4 0.2], ...
         'FontSize', 12);
-
-    % Subject Name
-    uicontrol('Style', 'text', ...
-        'String', 'Subject Name:', ...
-        'Units', 'normalized', ...
-        'Position', [0.05 0.3 0.3 0.2], ...
-        'FontSize', 12, ...
-        'HorizontalAlignment', 'right');
-    h.SubjectName = uicontrol('Style', 'popup', ...
-        'String', subjectNames, ...
-        'Units', 'normalized', ...
-        'Position', [0.4 0.3 0.4 0.2], ...
-        'FontSize', 12);
-
-    % Add new subject button
-    uicontrol('Style', 'pushbutton', ...
-        'String', 'Add New', ...
-        'Units', 'normalized', ...
-        'Position', [0.8 0.37 0.18 0.15], ...
-        'FontSize', 10, ...
-        'Callback', @addNewSubject);
+    % 
+    % % Subject Name
+    % uicontrol('Style', 'text', ...
+    %     'String', 'Subject Name:', ...
+    %     'Units', 'normalized', ...
+    %     'Position', [0.05 0.3 0.3 0.2], ...
+    %     'FontSize', 12, ...
+    %     'HorizontalAlignment', 'right');
+    % h.SubjectName = uicontrol('Style', 'popup', ...
+    %     'String', subjectNames, ...
+    %     'Units', 'normalized', ...
+    %     'Position', [0.4 0.3 0.4 0.2], ...
+    %     'FontSize', 12);
+    % 
+    % % Add new subject button
+    % uicontrol('Style', 'pushbutton', ...
+    %     'String', 'Add New', ...
+    %     'Units', 'normalized', ...
+    %     'Position', [0.8 0.37 0.18 0.15], ...
+    %     'FontSize', 10, ...
+    %     'Callback', @addNewSubject);
 
     % Set button
     uicontrol('Style', 'pushbutton', ...
@@ -90,27 +90,27 @@ function [protocolName, subjectName] = ProtocolNameGui()
     protocolName = '';
     subjectName = '';
 
-    function addNewSubject(~, ~)
-        % Create input dialog for new subject
-        newSubject = inputdlg('Enter new subject name:', 'Add New Subject', 1);
-        
-        if ~isempty(newSubject)
-            newSubject = newSubject{1};
-            % Check if subject already exists
-            if ~ismember(newSubject, subjectNames)
-                % Add new subject to list
-                subjectNames{end+1} = newSubject;
-                % Update dropdown menu
-                set(h.SubjectName, 'String', subjectNames);
-                % Save to file
-                fid = fopen(subjectFile, 'a');
-                fprintf(fid, '%s\r\n', newSubject);
-                fclose(fid);
-            else
-                set(h.ErrorMsg, 'String', 'Subject already exists');
-            end
-        end
-    end
+    % function addNewSubject(~, ~)
+    %     % Create input dialog for new subject
+    %     newSubject = inputdlg('Enter new subject name:', 'Add New Subject', 1);
+    % 
+    %     if ~isempty(newSubject)
+    %         newSubject = newSubject{1};
+    %         % Check if subject already exists
+    %         if ~ismember(newSubject, subjectNames)
+    %             % Add new subject to list
+    %             subjectNames{end+1} = newSubject;
+    %             % Update dropdown menu
+    %             set(h.SubjectName, 'String', subjectNames);
+    %             % Save to file
+    %             fid = fopen(subjectFile, 'a');
+    %             fprintf(fid, '%s\r\n', newSubject);
+    %             fclose(fid);
+    %         else
+    %             set(h.ErrorMsg, 'String', 'Subject already exists');
+    %         end
+    %     end
+    % end
 
     function setParams(~, ~)
         % Clear previous error message
@@ -120,8 +120,8 @@ function [protocolName, subjectName] = ProtocolNameGui()
             % Get values from GUI
             protocolIndex = get(h.ProtocolName, 'Value');
             protocolName = protocolNames{protocolIndex};
-            subjectIndex = get(h.SubjectName, 'Value');
-            subjectName = subjectNames{subjectIndex};
+            % subjectIndex = get(h.SubjectName, 'Value');
+            % subjectName = subjectNames{subjectIndex};
             
             % Close the GUI
             uiresume(h_gui);

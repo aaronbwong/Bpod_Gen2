@@ -16,7 +16,7 @@ timestamp = string(datetime('now', 'Format', 'yyyyMMdd_HHmmss'));
 settingsName = "Settings_" + timestamp;
 
 % Get protocol parameters from GUI
-[protocolName, subjectName] = ProtocolNameGui();
+protocolName = ProtocolNameGui();
 
 % Initialize parameter GUI and get parameters
 if strcmpi(protocolName, 'Categorization')
@@ -35,7 +35,7 @@ ProtocolSettings.Timestamp = timestamp;
 % ProtocolSettings.StimSets = StimSets;
 
 % Create settings file path and save settings
-settingsPath = fullfile(BpodSystem.Path.DataFolder, subjectName, protocolName, 'Session Settings');
+settingsPath = fullfile(BpodSystem.Path.LocalDir, 'Protocols', protocolName, 'Session Settings');
 if ~exist(settingsPath, 'dir')
     mkdir(settingsPath);
 end
@@ -48,6 +48,7 @@ save(settingsFile, 'ProtocolSettings');
 
 % Display settings information
 disp('Settings file created:');
+disp(['Directory: ', settingsPath]);
 disp(['File name: ' settingsName]);
 disp('Parameters:');
 disp(ProtocolSettings);
