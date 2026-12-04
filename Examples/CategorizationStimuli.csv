@@ -1,0 +1,7 @@
+Proportion,RewardSide,RewardProbability,IsCatchTrial,AudIntensity,VibAmp,VibFreq,SndTypeName,VibTypeName,AudFreqMin,AudFreqMax,LogDensity
+3,left,1,0,-Inf,0.5,20,None,BiSine,0,0,0
+3,right,1,0,-Inf,0.5,40,None,BiSine,0,0,0
+1,both,0.5,0,-Inf,0.5,30,None,BiSine,0,0,0
+1,none,0,1,-Inf,0,0,None,None,0,0,0
+1,rand,1,0,60,0,0,Noise Burst,None,2000,20000,0
+1,none,0,0,60,0.5,30,Noise Burst,BiSine,2000,20000,0
