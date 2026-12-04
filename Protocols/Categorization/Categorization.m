@@ -172,7 +172,7 @@ function Categorization()
 
     % Prepare and start first trial
     fprintf('=========== Trial %d ===========\n',1);
-    [sma, S, updateFlag] = PrepareStateMachine(S, 1, updateFlag, StimTable, CalTable, H, Ramp);
+    [sma, S, updateFlag] = PrepareStateMachine(S, 1, updateFlag, StimTable, CalTable, H, Ramp, StimParams, StimDur);
     trialManager.startTrial(sma);
 
     % Main loop, runs once per trial
@@ -209,28 +209,38 @@ function Categorization()
             end
         end
 
-        % % Wait for trigger states (LeftReward, RightReward, WaitToFinish)
+        % Wait for response, reward, or trial-end states.
         currentTrialEvents = trialManager.getCurrentEvents({'LeftReward', 'RightReward', ...
-            'LeftCorrectNoReward', 'RightCorrectNoReward', 'WaitToFinish'});
+            'LeftCorrectNoReward', 'RightCorrectNoReward', 'WrongResponse', ...
+            'FalseAlarm', 'WaitToFinish'});
         if BpodSystem.Status.BeingUsed == 0; return; end % If user hit console "stop" button, end session
 
         % Check trial outcome from the captured events
         isCorrect = false;
-        if S.ResponseSide == 0
-            if isfield(StimParams, 'Stimuli')
-                isCorrect = NaN;
+        if S.IsCatchTrial
+            if ismember({'FalseAlarm'}, currentTrialEvents.StatesVisited)
+                disp(['Trial ' num2str(currentTrial) ': False Alarm']);
             else
                 isCorrect = true;
+                disp(['Trial ' num2str(currentTrial) ': Correct Rejection']);
             end
-            disp(['Trial ' num2str(currentTrial) ': No response expected.']);
+        elseif S.ResponseSide == 0
+            if ismember({'FalseAlarm'}, currentTrialEvents.StatesVisited)
+                disp(['Trial ' num2str(currentTrial) ': False Alarm']);
+            else
+                isCorrect = NaN;
+                disp(['Trial ' num2str(currentTrial) ': No response expected.']);
+            end
         elseif ismember({'Condition6'}, currentTrialEvents.EventsCaptured)
             disp(['Trial ' num2str(currentTrial) ': Manually rewarded']);
         elseif any(ismember({'LeftReward', 'RightReward', 'LeftCorrectNoReward', ...
                 'RightCorrectNoReward'}, currentTrialEvents.StatesVisited))
             isCorrect = true;
             disp(['Trial ' num2str(currentTrial) ': Correct response!']);
+        elseif ismember({'WrongResponse'}, currentTrialEvents.StatesVisited)
+            disp(['Trial ' num2str(currentTrial) ': Wrong response.']);
         else
-            disp(['Trial ' num2str(currentTrial) ': Miss or incorrect response.']);
+            disp(['Trial ' num2str(currentTrial) ': Miss']);
         end
         BpodSystem.Data.IsCorrect(currentTrial) = isCorrect;
 
@@ -238,7 +248,7 @@ function Categorization()
         if currentTrial < NumTrials            
             fprintf('=========== Trial %d ===========\n',currentTrial+1);
             % Prepare next trial's state machine
-            [sma, S, updateFlag] = PrepareStateMachine(S, currentTrial+1, updateFlag, StimTable, CalTable, H, Ramp);
+            [sma, S, updateFlag] = PrepareStateMachine(S, currentTrial+1, updateFlag, StimTable, CalTable, H, Ramp, StimParams, StimDur);
             
             SendStateMachine(sma, 'RunASAP'); % Send next trial's state machine during current trial
         end
@@ -285,170 +295,169 @@ function Categorization()
         end
     end
 
-    % Nested helpers
-    function [sma, S, updateFlag] = PrepareStateMachine(S, currentTrial, updateFlag, StimTable, CalTable, H, Ramp)
-        if updateFlag
-            S = BpodParameterGUI('sync', S);
-            updateFlag = false;
-        end
+end
 
-        % Get current stimulus row from StimTable
-        currentStimRow = StimTable(currentTrial, :);
-        
-        % Generate sound&vibration waveform
-        soundWave = GenStimWave(currentStimRow, CalTable);
-        soundWave = ApplySinRamp(soundWave, Ramp, H.SamplingRate);
-        if isfield(StimParams, 'Stimuli') && ...
-                (any(~isfinite(soundWave(:))) || any(abs(soundWave(:)) > 1))
-            error('Categorization:InvalidWaveform', ...
-                'Trial %d waveform has nonfinite samples or exceeds the HiFi range [-1, 1]; check stimulus parameters and calibration.', currentTrial);
-        end
-        
-        % Display trial info with configuration
-        for k = 1:width(currentStimRow)
-            param = currentStimRow{1,k};
-            while iscell(param)
-                param = param{1};
-            end
-            if ischar(param) || isstring(param)
-                fprintf('%s: %s\t', currentStimRow.Properties.VariableNames{k}, param);
-            else
-                fprintf('%s: %g\t', currentStimRow.Properties.VariableNames{k}, param);
-            end
-        end
-        fprintf('\n');
-        
-        % Load the sound wave into BpodHiFi
-        % Alternate between two HiFi buffers so loading the next trial never overwrites a sound still playing
-        playSlot = 1 + mod(currentTrial - 1, 2);
-        H.load(playSlot, soundWave);
-        H.push();
-
-        % Generate random ITI and quiet time for this trial
-        ITIBefore = S.GUI.MinITI/2;
-        ITIAfter = S.GUI.MinITI/2 + rand() * (S.GUI.MaxITI - S.GUI.MinITI);
-        ThisITI = ITIBefore + ITIAfter;
-        QuietTime = S.GUI.MinQuietTime + rand() * (S.GUI.MaxQuietTime - S.GUI.MinQuietTime);
-        TimerDuration = ITIAfter + StimDur; % GlobalTimer2 covers stimulus + ITI after
-        RewardAmount = S.GUI.RewardAmount;
-        ResWin = S.GUI.ResWin;
-        CutOff = S.GUI.CutOffPeriod;
-
-        % Get valve times
-        ValveTimes = BpodLiquidCalibration('GetValveTimes', RewardAmount, [1 2]);
-        LeftValveTime = ValveTimes(1);
-        RightValveTime = ValveTimes(2);
-        
-        % Determine trial conditions from StimTable
-        correctSide = StimTable.CorrectSide(currentTrial);
-        if isfield(StimParams, 'Stimuli')
-            isCatchTrial = logical(StimTable.IsCatchTrial(currentTrial));
-            responseSide = correctSide;
-            rewarded = logical(StimTable.Rewarded(currentTrial));
-        else
-            isCatchTrial = (StimTable.VibFreq(currentTrial) == 0);
-            responseSide = correctSide;
-            if isCatchTrial
-                responseSide = 0;
-            end
-            rewarded = true;
-        end
-        
-        % Store trial parameters in S for later use (similar to AntiBias)
-        S.ITIBefore = ITIBefore;
-        S.ITIAfter = ITIAfter;
-        S.ThisITI = ThisITI;
-        S.QuietTime = QuietTime;
-        S.TimerDuration = TimerDuration;
-        S.RewardAmount = RewardAmount;
-        S.LeftValveTime = LeftValveTime;
-        S.RightValveTime = RightValveTime;
-        S.ResWin = ResWin;
-        S.CutOff = CutOff;
-        S.CorrectSide = correctSide;
-        S.IsCatchTrial = isCatchTrial;
-        S.ResponseSide = responseSide;
-
-        if isCatchTrial
-            disp('Catch trial');
-        end
-
-        % Create state machine
-        sma = NewStateMachine();
-  
-        % Set condition for BNC1 and BNC2 states
-        sma = SetCondition(sma, 1, 'BNC1', 0); % Condition 1: BNC1 is HIGH (licking detected)
-        sma = SetCondition(sma, 2, 'BNC1', 1); % Condition 2: BNC1 is LOW (no licking detected)
-        sma = SetCondition(sma, 3, 'BNC2', 0); % Condition 3: BNC2 is HIGH (licking detected)
-        sma = SetCondition(sma, 4, 'BNC2', 1); % Condition 4: BNC2 is LOW (no licking detected)
-        
-
-        % Set timer and condition for the cut-off period
-        sma = SetGlobalTimer(sma, 'TimerID', 1, 'Duration', CutOff);
-        sma = SetCondition(sma, 5, 'GlobalTimer1', 0); % Condition 5: GlobalTimer1 has ended
-
-        % Set Condition for Port1In as manual Switch for reward given together with stimulus
-        sma = SetCondition(sma, 6, 'Port1', 0);
-        
-        % Add states
-        % Ready state under different conditions
-        if ITIBefore > QuietTime
-            sma = AddState(sma, 'Name', 'Ready', ...
-                'Timer', ITIBefore-QuietTime, ...
-                'StateChangeConditions', {'Tup', 'NoLick'}, ...
-                'OutputActions', {'GlobalTimerTrig', 1});
-        else
-            sma = AddState(sma, 'Name', 'Ready', ...
-                'Timer', ITIBefore, ...
-                'StateChangeConditions', {'Condition1', 'ResetNoLick1','Condition3', 'ResetNoLick2','Tup', 'Stimulus'}, ...
-                'OutputActions', {'GlobalTimerTrig', 1});
-        end
-        sma = AddState(sma, 'Name', 'NoLick', ...
-            'Timer', QuietTime, ...
-            'StateChangeConditions', {'Condition1', 'ResetNoLick1', 'Condition3', 'ResetNoLick2','Tup', 'Stimulus','Condition5', 'Stimulus'}, ...
-            'OutputActions', {});
-        sma = AddState(sma, 'Name', 'ResetNoLick1', ...
-            'Timer', 0, ...
-            'StateChangeConditions', {'Condition2', 'NoLick','Condition5', 'Stimulus'}, ...
-            'OutputActions', {});
-        sma = AddState(sma, 'Name', 'ResetNoLick2', ...
-            'Timer', 0, ...
-            'StateChangeConditions', {'Condition4', 'NoLick','Condition5', 'Stimulus'}, ...
-            'OutputActions', {});
-
-        % The timer begins at the stimulus state, the duration is Stimulus+ITI
-        sma = SetGlobalTimer(sma, 'TimerID', 2, 'Duration', TimerDuration); 
-
-        sma = AddState(sma, 'Name', 'Stimulus', ...
-            'Timer', ResWin, ...
-            'StateChangeConditions', CategorizationStimulusTransitions(responseSide, rewarded), ...
-            'OutputActions', {'HiFi1', ['P' playSlot-1], 'GlobalTimerTrig', 2});
-
-        sma = AddState(sma, 'Name', 'LeftCorrectNoReward', ...
-            'Timer', 0, 'StateChangeConditions', {'Tup', 'WaitToFinish'}, 'OutputActions', {});
-        sma = AddState(sma, 'Name', 'RightCorrectNoReward', ...
-            'Timer', 0, 'StateChangeConditions', {'Tup', 'WaitToFinish'}, 'OutputActions', {});
-        
-        % Left reward state - always reward for correct left lick
-        sma = AddState(sma, 'Name', 'LeftReward', ...
-            'Timer', LeftValveTime, ...
-            'StateChangeConditions', {'Tup', 'WaitToFinish'}, ...
-            'OutputActions', {'ValveState', 1}); % Valve 1 for left port
-        
-        % Right reward state - always reward for correct right lick
-        sma = AddState(sma, 'Name', 'RightReward', ...
-            'Timer', RightValveTime, ...
-            'StateChangeConditions', {'Tup', 'WaitToFinish'}, ...
-            'OutputActions', {'ValveState', 2}); % Valve 2 for right port
-
-        % Set condition to check if GlobalTimer2 has ended
-        sma = SetCondition(sma, 7, 'GlobalTimer2', 0); % Condition 7: GlobalTimer2 has ended
-        
-        % Checking state
-        sma = AddState(sma, 'Name', 'WaitToFinish', ...
-            'Timer', 0, ...  
-            'StateChangeConditions', {'Condition7', 'exit'}, ...
-            'OutputActions', {});
+function [sma, S, updateFlag] = PrepareStateMachine(S, currentTrial, updateFlag, StimTable, CalTable, H, Ramp, StimParams, StimDur)
+    if updateFlag
+        S = BpodParameterGUI('sync', S);
+        updateFlag = false;
     end
 
+    % Get current stimulus row from StimTable
+    currentStimRow = StimTable(currentTrial, :);
+    
+    % Generate sound&vibration waveform
+    soundWave = GenStimWave(currentStimRow, CalTable);
+    soundWave = ApplySinRamp(soundWave, Ramp, H.SamplingRate);
+    if isfield(StimParams, 'Stimuli') && ...
+            (any(~isfinite(soundWave(:))) || any(abs(soundWave(:)) > 1))
+        error('Categorization:InvalidWaveform', ...
+            'Trial %d waveform has nonfinite samples or exceeds the HiFi range [-1, 1]; check stimulus parameters and calibration.', currentTrial);
+    end
+    
+    % Display trial info with configuration
+    for k = 1:width(currentStimRow)
+        param = currentStimRow{1,k};
+        while iscell(param)
+            param = param{1};
+        end
+        if ischar(param) || isstring(param)
+            fprintf('%s: %s\t', currentStimRow.Properties.VariableNames{k}, param);
+        else
+            fprintf('%s: %g\t', currentStimRow.Properties.VariableNames{k}, param);
+        end
+    end
+    fprintf('\n');
+    
+    % Load the sound wave into BpodHiFi
+    % Alternate between two HiFi buffers so loading the next trial never overwrites a sound still playing
+    playSlot = 1 + mod(currentTrial - 1, 2);
+    H.load(playSlot, soundWave);
+    H.push();
+
+    % Generate random ITI and quiet time for this trial
+    ITIBefore = S.GUI.MinITI/2;
+    ITIAfter = S.GUI.MinITI/2 + rand() * (S.GUI.MaxITI - S.GUI.MinITI);
+    ThisITI = ITIBefore + ITIAfter;
+    QuietTime = S.GUI.MinQuietTime + rand() * (S.GUI.MaxQuietTime - S.GUI.MinQuietTime);
+    TimerDuration = ITIAfter + StimDur; % GlobalTimer2 covers stimulus + ITI after
+    RewardAmount = S.GUI.RewardAmount;
+    ResWin = S.GUI.ResWin;
+    CutOff = S.GUI.CutOffPeriod;
+
+    % Get valve times
+    ValveTimes = BpodLiquidCalibration('GetValveTimes', RewardAmount, [1 2]);
+    LeftValveTime = ValveTimes(1);
+    RightValveTime = ValveTimes(2);
+    
+    % Determine trial conditions from StimTable
+    correctSide = StimTable.CorrectSide(currentTrial);
+    if isfield(StimParams, 'Stimuli')
+        isCatchTrial = logical(StimTable.IsCatchTrial(currentTrial));
+        responseSide = correctSide;
+        rewarded = logical(StimTable.Rewarded(currentTrial));
+    else
+        isCatchTrial = (StimTable.VibFreq(currentTrial) == 0);
+        responseSide = correctSide;
+        rewarded = true;
+    end
+    if isCatchTrial
+        responseSide = 0;
+    end
+    
+    % Store trial parameters in S for later use (similar to AntiBias)
+    S.ITIBefore = ITIBefore;
+    S.ITIAfter = ITIAfter;
+    S.ThisITI = ThisITI;
+    S.QuietTime = QuietTime;
+    S.TimerDuration = TimerDuration;
+    S.RewardAmount = RewardAmount;
+    S.LeftValveTime = LeftValveTime;
+    S.RightValveTime = RightValveTime;
+    S.ResWin = ResWin;
+    S.CutOff = CutOff;
+    S.CorrectSide = correctSide;
+    S.IsCatchTrial = isCatchTrial;
+    S.ResponseSide = responseSide;
+
+    % Create state machine
+    sma = NewStateMachine();
+
+    % Set condition for BNC1 and BNC2 states
+    sma = SetCondition(sma, 1, 'BNC1', 0); % Condition 1: BNC1 is HIGH (licking detected)
+    sma = SetCondition(sma, 2, 'BNC1', 1); % Condition 2: BNC1 is LOW (no licking detected)
+    sma = SetCondition(sma, 3, 'BNC2', 0); % Condition 3: BNC2 is HIGH (licking detected)
+    sma = SetCondition(sma, 4, 'BNC2', 1); % Condition 4: BNC2 is LOW (no licking detected)
+    
+
+    % Set timer and condition for the cut-off period
+    sma = SetGlobalTimer(sma, 'TimerID', 1, 'Duration', CutOff);
+    sma = SetCondition(sma, 5, 'GlobalTimer1', 0); % Condition 5: GlobalTimer1 has ended
+
+    % Set Condition for Port1In as manual Switch for reward given together with stimulus
+    sma = SetCondition(sma, 6, 'Port1', 0);
+    
+    % Add states
+    % Ready state under different conditions
+    if ITIBefore > QuietTime
+        sma = AddState(sma, 'Name', 'Ready', ...
+            'Timer', ITIBefore-QuietTime, ...
+            'StateChangeConditions', {'Tup', 'NoLick'}, ...
+            'OutputActions', {'GlobalTimerTrig', 1});
+    else
+        sma = AddState(sma, 'Name', 'Ready', ...
+            'Timer', ITIBefore, ...
+            'StateChangeConditions', {'Condition1', 'ResetNoLick1','Condition3', 'ResetNoLick2','Tup', 'Stimulus'}, ...
+            'OutputActions', {'GlobalTimerTrig', 1});
+    end
+    sma = AddState(sma, 'Name', 'NoLick', ...
+        'Timer', QuietTime, ...
+        'StateChangeConditions', {'Condition1', 'ResetNoLick1', 'Condition3', 'ResetNoLick2','Tup', 'Stimulus','Condition5', 'Stimulus'}, ...
+        'OutputActions', {});
+    sma = AddState(sma, 'Name', 'ResetNoLick1', ...
+        'Timer', 0, ...
+        'StateChangeConditions', {'Condition2', 'NoLick','Condition5', 'Stimulus'}, ...
+        'OutputActions', {});
+    sma = AddState(sma, 'Name', 'ResetNoLick2', ...
+        'Timer', 0, ...
+        'StateChangeConditions', {'Condition4', 'NoLick','Condition5', 'Stimulus'}, ...
+        'OutputActions', {});
+
+    % The timer begins at the stimulus state, the duration is Stimulus+ITI
+    sma = SetGlobalTimer(sma, 'TimerID', 2, 'Duration', TimerDuration); 
+
+    sma = AddState(sma, 'Name', 'Stimulus', ...
+        'Timer', ResWin, ...
+        'StateChangeConditions', CategorizationStimulusTransitions(responseSide, rewarded), ...
+        'OutputActions', {'HiFi1', ['P' playSlot-1], 'GlobalTimerTrig', 2});
+
+    sma = AddState(sma, 'Name', 'LeftCorrectNoReward', ...
+        'Timer', 0, 'StateChangeConditions', {'Tup', 'WaitToFinish'}, 'OutputActions', {});
+    sma = AddState(sma, 'Name', 'RightCorrectNoReward', ...
+        'Timer', 0, 'StateChangeConditions', {'Tup', 'WaitToFinish'}, 'OutputActions', {});
+    sma = AddState(sma, 'Name', 'WrongResponse', ...
+        'Timer', 0, 'StateChangeConditions', {'Tup', 'WaitToFinish'}, 'OutputActions', {});
+    sma = AddState(sma, 'Name', 'FalseAlarm', ...
+        'Timer', 0, 'StateChangeConditions', {'Tup', 'WaitToFinish'}, 'OutputActions', {});
+    
+    % Left reward state - always reward for correct left lick
+    sma = AddState(sma, 'Name', 'LeftReward', ...
+        'Timer', LeftValveTime, ...
+        'StateChangeConditions', {'Tup', 'WaitToFinish'}, ...
+        'OutputActions', {'ValveState', 1}); % Valve 1 for left port
+    
+    % Right reward state - always reward for correct right lick
+    sma = AddState(sma, 'Name', 'RightReward', ...
+        'Timer', RightValveTime, ...
+        'StateChangeConditions', {'Tup', 'WaitToFinish'}, ...
+        'OutputActions', {'ValveState', 2}); % Valve 2 for right port
+
+    % Set condition to check if GlobalTimer2 has ended
+    sma = SetCondition(sma, 7, 'GlobalTimer2', 0); % Condition 7: GlobalTimer2 has ended
+    
+    % Checking state
+    sma = AddState(sma, 'Name', 'WaitToFinish', ...
+        'Timer', 0, ...  
+        'StateChangeConditions', {'Condition7', 'exit'}, ...
+        'OutputActions', {});
 end

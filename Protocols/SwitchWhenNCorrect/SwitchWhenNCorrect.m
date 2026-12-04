@@ -251,9 +251,10 @@ function SwitchWhenNCorrect()
             end
         end
 
-        % Wait for trigger states (LeftReward, RightReward, WaitToFinish)
+        % Wait for response, reward, or trial-end states.
         currentTrialEvents  = trialManager.getCurrentEvents({'LeftReward', 'RightReward', ...
-            'LeftCorrectNoReward', 'RightCorrectNoReward', 'WaitToFinish'});
+            'LeftCorrectNoReward', 'RightCorrectNoReward', 'WrongResponse', ...
+            'FalseAlarm', 'WaitToFinish'});
         if BpodSystem.Status.BeingUsed == 0; return; end % If user hit console "stop" button, end session
 
         % Process trial data if available
@@ -268,9 +269,12 @@ function SwitchWhenNCorrect()
             % Check if response was correct (only for non-catch trials)
             isCorrect = false; % initialize 
             if isCatchTrial
-                % Catch trial - no response expected
-                isCorrect = true; % Don't count catch trials
-                disp(['Trial ' num2str(currentTrial) ': Catch trial - no response expected.']);
+                if ismember({'FalseAlarm'}, currentTrialEvents.StatesVisited)
+                    disp(['Trial ' num2str(currentTrial) ': False Alarm']);
+                else
+                    isCorrect = true; % Correct rejections do not advance the switch counter.
+                    disp(['Trial ' num2str(currentTrial) ': Correct Rejection']);
+                end
             elseif ismember({'Condition6'},currentTrialEvents.EventsCaptured) % manual reward 
                 disp(['Trial ' num2str(currentTrial) ': Manually rewarded']);
             elseif any(ismember({'LeftReward', 'RightReward', 'LeftCorrectNoReward', ...
@@ -278,8 +282,10 @@ function SwitchWhenNCorrect()
                 isCorrect = true;
                 correctCount = correctCount + 1;
                 disp(['Trial ' num2str(currentTrial) ': Correct response!']);
+            elseif ismember({'WrongResponse'}, currentTrialEvents.StatesVisited)
+                disp(['Trial ' num2str(currentTrial) ': Wrong response.']);
             else
-                disp(['Trial ' num2str(currentTrial) ': Miss or incorrect response.']);
+                disp(['Trial ' num2str(currentTrial) ': Miss']);
             end
 
             % Save response information
@@ -485,11 +491,9 @@ function [sma, S] = PrepareStateMachine(S, LeftRightSeq, CalTable, H, currentSid
     ResWin = S.GUI.ResWin;
     CutOff = S.GUI.CutOffPeriod;
     
-    % Check if it is a catch trial
-    % isCatchTrial = false;
+    % A catch trial expects no lick, regardless of the selected frequency side.
     if strcmp(char(currentStimRow.MMType), 'OO')
         isCatchTrial = true;
-        disp('Catch trial');
     end
     
     % Store trial parameters in S for later use
@@ -567,6 +571,10 @@ function [sma, S] = PrepareStateMachine(S, LeftRightSeq, CalTable, H, currentSid
     sma = AddState(sma, 'Name', 'LeftCorrectNoReward', ...
         'Timer', 0, 'StateChangeConditions', {'Tup', 'WaitToFinish'}, 'OutputActions', {});
     sma = AddState(sma, 'Name', 'RightCorrectNoReward', ...
+        'Timer', 0, 'StateChangeConditions', {'Tup', 'WaitToFinish'}, 'OutputActions', {});
+    sma = AddState(sma, 'Name', 'WrongResponse', ...
+        'Timer', 0, 'StateChangeConditions', {'Tup', 'WaitToFinish'}, 'OutputActions', {});
+    sma = AddState(sma, 'Name', 'FalseAlarm', ...
         'Timer', 0, 'StateChangeConditions', {'Tup', 'WaitToFinish'}, 'OutputActions', {});
     % Left reward state - always reward for correct left lick
         sma = AddState(sma, 'Name', 'LeftReward', ...
