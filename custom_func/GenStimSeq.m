@@ -5,6 +5,13 @@ function StimTable = GenStimSeq(StimParams)
 % Output:
 %   StimTable - Table containing stimulus parameters for each trial
 
+if isfield(StimParams, 'Stimuli')
+    StimTable = GenStimSeqFromTable(StimParams);
+    % assignin('base', 'StimTable', StimTable);
+    % disp('StimTable has been generated and saved to workspace');
+    return;
+end
+
 % get general parameters
 nTrials = StimParams.Behave.NumTrials;
 propCatch = StimParams.Behave.PropCatch;
@@ -13,7 +20,8 @@ sessionTypeName = StimParams.Session.TypeName;
 
 switch sessionTypeName
     case 'Multimodal'
-        StimTable = makeMultiTable(StimParams);
+        error('Multimodal session not supported yet');
+        % StimTable = makeMultiTable(StimParams);
 
     case 'SoundOnly'
         StimTable = makeSndTable(StimParams);

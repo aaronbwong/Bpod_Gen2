@@ -7,7 +7,7 @@ function PlotHitResponseRate(SessionData, varargin)
     % - Right Response Rate: right-side trials with any lick in response window / right trials (sliding window)
     % - Right Hit Rate: right hits / right non-catch trials (sliding window)
     % Response rate: Any lick (BNC1High or BNC2High) within response window (stimulus start to ResWin), regardless of correctness. 
-    % Hit rate: Correct response (reward received, not from Port1, not catch trial).  
+    % Hit rate: Correct response (rewarded or not, excluding Port1 and catch trials).
     % 
     % Inputs:
     %   SessionData - Bpod session data structure
@@ -155,9 +155,14 @@ function PlotHitResponseRate(SessionData, varargin)
             end
         end
         
-        % Check if reward was received (for hit rate calculation)
-        % Use same logic as PickSideAntiBias: check if any reward state was visited
-        rewarded = any(~isnan([trialData.States.LeftReward, trialData.States.RightReward]));
+        % Correct responses can end in a reward state or an unrewarded hit state.
+        correct = any(~isnan([trialData.States.LeftReward, trialData.States.RightReward]));
+        for stateName = {'LeftCorrectNoReward', 'RightCorrectNoReward'}
+            if isfield(trialData.States, stateName{1}) && ...
+                    any(~isnan(trialData.States.(stateName{1})(:)))
+                correct = true;
+            end
+        end
         
         % Check if reward was triggered by Condition6 (Port1 click)
         % Use same simple check as PickSideAntiBias
@@ -167,9 +172,8 @@ function PlotHitResponseRate(SessionData, varargin)
         end
         
         % Count hits (for hit rate calculation using sliding window)
-        % Hit = reward received AND not Condition6 AND not catch trial
-        % Same logic as PickSideAntiBias: rewarded & ~triggered & ~isCatchTrial
-        if rewarded && ~isCatchTrial(trialNum) && ~isCondition6
+        % Hit = correct response AND not Condition6 AND not catch trial.
+        if correct && ~isCatchTrial(trialNum) && ~isCondition6
             if SessionData.CorrectSide(trialNum) == 1  % Left side trial
                 trialLeftHit(trialNum) = true;
             elseif SessionData.CorrectSide(trialNum) == 2  % Right side trial

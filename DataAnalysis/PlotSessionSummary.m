@@ -448,12 +448,20 @@ function PlotSessionSummary(SessionData, varargin)
         % Check if reward was received
         leftRewardVisited = false;
         rightRewardVisited = false;
+        leftUnrewardedHit = false;
+        rightUnrewardedHit = false;
         if isfield(trialData, 'States')
             if isfield(trialData.States, 'LeftReward')
                 leftRewardVisited = ~isnan(trialData.States.LeftReward(1));
             end
             if isfield(trialData.States, 'RightReward')
                 rightRewardVisited = ~isnan(trialData.States.RightReward(1));
+            end
+            if isfield(trialData.States, 'LeftCorrectNoReward')
+                leftUnrewardedHit = ~isnan(trialData.States.LeftCorrectNoReward(1));
+            end
+            if isfield(trialData.States, 'RightCorrectNoReward')
+                rightUnrewardedHit = ~isnan(trialData.States.RightCorrectNoReward(1));
             end
         end
         
@@ -525,14 +533,14 @@ function PlotSessionSummary(SessionData, varargin)
         end
         
         % Count rewards and hits
-        % Hit = reward received AND not from Port1 AND not catch trial
+        % Side-specific hits exclude manual and catch trials.
         if leftRewardVisited
             leftRewards = leftRewards + 1;
             if isLeftRewardFromPort1
                 leftManualRewards = leftManualRewards + 1;
             end
             % Count as hit if: non-catch trial AND not manually triggered (Port1)
-            if ~isCatchTrial && ~isLeftRewardFromPort1
+            if ~isCatchTrial && correctSide == 1 && ~isLeftRewardFromPort1
                 leftHits = leftHits + 1;
             end
         end
@@ -542,9 +550,15 @@ function PlotSessionSummary(SessionData, varargin)
                 rightManualRewards = rightManualRewards + 1;
             end
             % Count as hit if: non-catch trial AND not manually triggered (Port1)
-            if ~isCatchTrial && ~isRightRewardFromPort1
+            if ~isCatchTrial && correctSide == 2 && ~isRightRewardFromPort1
                 rightHits = rightHits + 1;
             end
+        end
+        if ~isCatchTrial && correctSide == 1 && leftUnrewardedHit
+            leftHits = leftHits + 1;
+        end
+        if ~isCatchTrial && correctSide == 2 && rightUnrewardedHit
+            rightHits = rightHits + 1;
         end
         
         % Calculate total water volume

@@ -147,7 +147,7 @@ function PlotResLatencyByTrial(SessionData, varargin)
         latency(trialNum) = (firstLickTime - stimulusStartTime) * 1000;
 
         rewarded = false;
-        for stName = {'LeftReward', 'RightReward'}
+        for stName = {'LeftReward', 'RightReward', 'LeftCorrectNoReward', 'RightCorrectNoReward'}
             if isfield(trialData.States, stName{1}) && ~all(isnan(trialData.States.(stName{1})(:)))
                 rewarded = true;
             end

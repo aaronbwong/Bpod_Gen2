@@ -226,7 +226,7 @@ function Categorization()
         end
         BpodSystem.Data.IsCorrect(currentTrial) = isCorrect;
 
-        % Determine next side based on trial number (BEFORE preparing next trial's state machine)
+        % Preparing next trial's state machine
         if currentTrial < NumTrials            
             fprintf('=========== Trial %d ===========\n',currentTrial+1);
             % Prepare next trial's state machine
@@ -360,7 +360,8 @@ function Categorization()
         sma = SetCondition(sma, 4, 'BNC2', 1); % Condition 4: BNC2 is LOW (no licking detected)
         
 
-        % Set timer and condition for the cut-off period
+        % Set timer and condition for the cut-off period if animal is
+        % licking continuously and stuck with prolongation of ITI
         sma = SetGlobalTimer(sma, 'TimerID', 1, 'Duration', CutOff);
         sma = SetCondition(sma, 5, 'GlobalTimer1', 0); % Condition 5: GlobalTimer1 has ended
 

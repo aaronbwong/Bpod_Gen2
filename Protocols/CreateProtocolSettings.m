@@ -19,7 +19,11 @@ settingsName = "Settings_" + timestamp;
 [protocolName, subjectName] = ProtocolNameGui();
 
 % Initialize parameter GUI and get parameters
-StimParams = StimParamGui_v2();
+if strcmpi(protocolName, 'Categorization')
+    StimParams = CategorizationStimParamGui();
+else
+    StimParams = StimParamGui_v2();
+end
 
 % Create protocol settings structure
 ProtocolSettings = struct();

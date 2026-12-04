@@ -49,9 +49,13 @@ if ismember(StimRow.MMType,{'OA','SA'})
             SoundWave = SoundWave(:);
         case "AM Noise"
             S = StimRow;Spk = 1;
-            SoundWave     =   genamnoise(S.Duration/1000,S.AudIntensity,S.ModFreq,S.ModDepth,S.AudFreqMin,S.AudFreqMax,S.LogDensity,...
-                S.MaskBand,S.TransTime,S.TransDur,S.RiseTime*0.001,S.FallTime*0.001,...
-                Fs,Spk,[],[],CalTable);
+            % SoundWave     =   genamnoise(S.Duration/1000,S.AudIntensity,S.ModFreq,S.ModDepth,S.AudFreqMin,S.AudFreqMax,S.LogDensity,...
+            %     S.MaskBand,S.TransTime,S.TransDur,S.RiseTime*0.001,S.FallTime*0.001,...
+            %     Fs,Spk,[],[],CalTable);
+            StartPhase = 0;
+            SoundWave     =   genamnoise2(S.Duration/1000,S.AudIntensity,S.ModFreq,S.ModDepth,S.AudFreqMin,S.AudFreqMax,S.LogDensity,...
+                0,StartPhase,... % No ramp applied - will be applied posthoc
+                Fs,CalTable);
             SoundWave = SoundWave(:);
 
         case "Click Train"
@@ -84,8 +88,8 @@ if ismember(StimRow.MMType,{'SO','SA'})
             VibWave = StimRow.VibAmp * sin(2*pi*StimRow.VibFreq*t);
     end
 
-    % No ramp applied to vibration - using HiFi envelope instead
-    % Both sound and vibration signals will use HiFi module's AMenvelope
+    % No ramp applied to vibration 
+    % Ramp will apply to both sound and vibration signals at a later stage
     % for consistent ramp handling
 end
 
@@ -249,7 +253,77 @@ if( size(Snd,2) > 2 )
     end
 end
 end
+function Snd = genamnoise2(Dur,Int,Mf,Md,fLow,fHigh,useLogDen,...
+        RampDur,StartPhase,...
+        Fs,CalTable)
+% [SND,FS] = GENAMNOISE
+% All inputs in SI units
 
+% -- specify default values --
+if isempty(useLogDen) ; useLogDen = 1;end % 
+if (fLow > fHigh); tF= fLow; fLow = fHigh; fHigh = tF; end
+RiseFall = [RampDur,RampDur];
+if (isempty(RiseFall)); RiseFall = 5e-3;end
+RiseFall = RiseFall(~isnan(RiseFall)); 
+if (isempty(StartPhase));StartPhase = 0; end % sine-phase
+
+%-- Main --%
+
+%% Derived parameters
+nSamp       =   round(Fs*Dur);           % Number of samples in signal
+dF          =   1/Dur;              % frequency resolution
+
+% Generate Signal
+%% Select frequncy band
+FF          =   0:dF:dF*(nSamp-1);  % Freq Axis
+
+mainIdx     =   (FF >= fLow) & (FF <= fHigh);
+
+mainN       =   sum(mainIdx);           % number of freq samples in band
+totalN      =   mainN ;           % number of freq samples in band
+
+%% Generate random phased spectrum
+mainXX1          =   zeros(1,nSamp);   % initialize with zeros
+mainXX1(mainIdx) =   exp(2*pi*rand(1,mainN)*1i); % euler form - flat spectrum
+
+%% log vs linear power density scaling
+if useLogDen
+    rawRMS = rms(mainXX1);
+    % apply pink noise scaling (1/f power density; or 1/sqrt(f) magnitude)
+    mainXX1(mainIdx)  =   mainXX1(mainIdx) ./ sqrt(FF(mainIdx));
+    % rescale total power (RMS)
+    newRMS      = rms(mainXX1);
+    scale       = rawRMS / newRMS;
+    mainXX1      =   mainXX1 .* scale;
+end
+%% apply calibration
+ToneSPL		=	Int - 10 * log10(totalN);	%-- Each component contributes Lvl - 10*log10(# components) to the overall level --%
+% --- temporary gain for testing ---
+%amplitude =  0.1 * 10^((ToneSPL-70)./20);
+%-----------------------------
+mainXX1(mainIdx)      =   mainXX1(mainIdx).*getamp(CalTable,FF(mainIdx),ToneSPL);
+
+%% generate t-domain signal
+
+mainSnd1         =   fft(mainXX1);  % fft;
+TT              =   (0:nSamp-1)./Fs;    %s; time axis vector
+
+%% Modulate signal and scramble
+
+% -- AM noise --
+modSnd1         =   mainSnd1 .* (1+Md*sin(2*pi*(Mf*TT)+StartPhase)); % start at StartPhase
+Snd = real(modSnd1);
+Snd = Snd(:)'; % make sure Snd is a row vector (required for TDT)
+
+%% -- Apply envelope --%
+if( size(Snd,2) > 2 )
+    if ~all(RiseFall == 0)
+        Nenv			=	round( RiseFall .*Fs );
+        Snd				=	applyEnvelope(Snd',Nenv)';
+    end
+end
+
+end
 function Sig = applyEnvelope(Sig, NEnv)
 % Create a smooth on- and offset envelope for an auditory signal
 %
@@ -257,26 +331,27 @@ function Sig = applyEnvelope(Sig, NEnv)
 %
 % .. Dr. P ...
 
-if (length(NEnv) == 1); NEnv = [NEnv,NEnv];end
+if isscalar(NEnv); NEnv = [NEnv,NEnv];end
 
 SigLen = size(Sig,1);
 
-if (SigLen < 2*NEnv)
+if SigLen < sum(NEnv)
+    error('GenStimWave:InvalidEnvelope', 'Envelope length exceeds the signal duration.');
+end
 
-    disp ('-- ERROR: Envelope length greater than signal');
-
-else
-
-    Env1 = ( sin(0.5*pi*(0:NEnv(1))/NEnv(1)) ).^2;
-    Env2 = flip( sin(0.5*pi*(0:NEnv(2))/NEnv(2)) ).^2;
-    head = 1:(NEnv(1)+1);
-    tail = (SigLen-NEnv(2)):SigLen;
-
-    for i=1:size(Sig,2)
-    Sig(head,i) = Env1' .* Sig(head,i);
-    Sig(tail,i) = Env2' .* Sig(tail,i);
+for i=1:size(Sig,2)
+    if NEnv(1) > 0
+        head = 1:(NEnv(1)+1);
+        Env1 = (sin(0.5*pi*(0:NEnv(1))/NEnv(1))).^2;
+        Sig(head,i) = Env1' .* Sig(head,i);
+    end
+    if NEnv(2) > 0
+        tail = (SigLen-NEnv(2)):SigLen;
+        Env2 = flip((sin(0.5*pi*(0:NEnv(2))/NEnv(2))).^2);
+        Sig(tail,i) = Env2' .* Sig(tail,i);
     end
 end
+
 end
 
 function Snd = genPureTone(dur, dBSPL, freq, RiseTime, FallTime,...
