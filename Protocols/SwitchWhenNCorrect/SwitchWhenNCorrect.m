@@ -141,33 +141,62 @@ function SwitchWhenNCorrect()
     BpodSystem.Data.IsCatchTrial = [];
     BpodSystem.Data.CurrentStimRow = cell(1, NumTrials);
     
-    %% Initialize custom figure for lick interval, response latency histograms, raster plot, and session summary
+    %% Initialize plots
+    % Layout matches Categorization and AntiBias.
     customPlotFig = figure('Name', 'Behavior Analysis', 'Position', figurePosition);
-    % Upper left subplot for lick intervals
-    lickIntervalAx = subplot(2, 3, 1);
+    summaryAx = subplot(3, 3, [1,4]);
+    axis(summaryAx, 'off');
+
+    lickIntervalAx = subplot(3, 3, 5);
     title(lickIntervalAx, 'Lick Intervals Distribution');
     xlabel(lickIntervalAx, 'Lick Interval (seconds)');
     ylabel(lickIntervalAx, 'Count');
     grid(lickIntervalAx, 'on');
     hold(lickIntervalAx, 'on');
-    % Lower left subplot for response latency
-    resLatencyAx = subplot(2, 3, 4);
+    resLatencyAx = subplot(3, 3, 6);
     title(resLatencyAx, 'Response Latency Distribution');
     xlabel(resLatencyAx, 'Response Latency (seconds)');
     ylabel(resLatencyAx, 'Count');
     grid(resLatencyAx, 'on');
     hold(resLatencyAx, 'on');
-    % Middle panel (spans both rows) for raster plot
-    rasterAx = subplot(2, 3, [2, 5]);
-    title(rasterAx, 'Licks aligned to stimulus onset');
-    xlabel(rasterAx, 'Time re stim. onset (s)');
-    ylabel(rasterAx, 'Trial number');
-    grid(rasterAx, 'on');
-    hold(rasterAx, 'on');
-    % Right panel (spans both rows) for session summary
-    summaryAx = subplot(2, 3, [3, 6]);
-    axis(summaryAx, 'off');
-    title(summaryAx, 'Session Summary', 'FontSize', 12, 'FontWeight', 'bold');
+    rasterAx1 = subplot(3, 3, 2);
+    title(rasterAx1, 'Licks aligned to stimulus onset (full range)');
+    xlabel(rasterAx1, 'Time re stim. onset (s)');
+    ylabel(rasterAx1, 'Trial number');
+    grid(rasterAx1, 'on');
+    hold(rasterAx1, 'on');
+
+    rasterAx2 = subplot(3, 3, 3);
+    title(rasterAx2, 'Licks aligned to stimulus onset (response window)');
+    xlabel(rasterAx2, 'Time re stim. onset (s)');
+    ylabel(rasterAx2, 'Trial number');
+    grid(rasterAx2, 'on');
+    hold(rasterAx2, 'on');
+
+    cdfHitRateAx = subplot(3, 3, 8);
+    title(cdfHitRateAx, 'CDF of Hit Rate');
+    xlabel(cdfHitRateAx, 'Reaction Time (s)');
+    ylabel(cdfHitRateAx, 'Cumulative Proportion');
+    grid(cdfHitRateAx, 'on');
+    hold(cdfHitRateAx, 'on');
+
+    barResponseAx = subplot(3, 3, 7);
+    title(barResponseAx, 'Response Rate by Condition');
+    xlabel(barResponseAx, 'Condition');
+    ylabel(barResponseAx, 'Response Rate');
+    grid(barResponseAx, 'on');
+    hold(barResponseAx, 'on');
+
+    responseRateAx = subplot(3, 3, 9);
+    title(responseRateAx, 'Hit Rate and Response Rate');
+    xlabel(responseRateAx, 'Trial number');
+    ylabel(responseRateAx, 'Rate');
+    grid(responseRateAx, 'on');
+    hold(responseRateAx, 'on');
+
+    set(customPlotFig, 'Units', 'normalized');
+    sgtitle(customPlotFig, ['Behavior Analysis: ' BpodSystem.GUIData.SubjectName], ...
+        'FontSize', 14, 'FontWeight', 'bold', 'Interpreter', 'none');
     % Register figure with BpodSystem so it closes when protocol ends
     BpodSystem.ProtocolFigures.CustomPlotFig = customPlotFig;
     
@@ -223,7 +252,8 @@ function SwitchWhenNCorrect()
         end
 
         % Wait for trigger states (LeftReward, RightReward, WaitToFinish)
-        currentTrialEvents  = trialManager.getCurrentEvents({'LeftReward', 'RightReward', 'WaitToFinish'});
+        currentTrialEvents  = trialManager.getCurrentEvents({'LeftReward', 'RightReward', ...
+            'LeftCorrectNoReward', 'RightCorrectNoReward', 'WaitToFinish'});
         if BpodSystem.Status.BeingUsed == 0; return; end % If user hit console "stop" button, end session
 
         % Process trial data if available
@@ -243,7 +273,8 @@ function SwitchWhenNCorrect()
                 disp(['Trial ' num2str(currentTrial) ': Catch trial - no response expected.']);
             elseif ismember({'Condition6'},currentTrialEvents.EventsCaptured) % manual reward 
                 disp(['Trial ' num2str(currentTrial) ': Manually rewarded']);
-            elseif any(ismember({'LeftReward','RightReward'},currentTrialEvents.StatesVisited))
+            elseif any(ismember({'LeftReward', 'RightReward', 'LeftCorrectNoReward', ...
+                    'RightCorrectNoReward'}, currentTrialEvents.StatesVisited))
                 isCorrect = true;
                 correctCount = correctCount + 1;
                 disp(['Trial ' num2str(currentTrial) ': Correct response!']);
@@ -307,12 +338,15 @@ function SwitchWhenNCorrect()
             % % Update outcome plot
             % outcomePlot.update(trialTypes, BpodSystem.Data);
             
-            % Update lick interval, response latency histograms, raster plot, and session summary
+            % Update all behavior plots.
             try
+                PlotSessionSummary(BpodSystem.Data, 'FigureHandle', customPlotFig, 'Axes', summaryAx);
                 PlotLickIntervals(BpodSystem.Data, 'FigureHandle', customPlotFig, 'Axes', lickIntervalAx);
                 PlotResLatency(BpodSystem.Data, 'FigureHandle', customPlotFig, 'Axes', resLatencyAx);
-                PlotLickRaster(BpodSystem.Data, 'FigureHandle', customPlotFig, 'Axes', rasterAx);
-                PlotSessionSummary(BpodSystem.Data, 'FigureHandle', customPlotFig, 'Axes', summaryAx);
+                PlotLickRaster(BpodSystem.Data, 'FigureHandle', customPlotFig, 'Axes', {rasterAx1, rasterAx2});
+                PlotCDFHitRate(BpodSystem.Data, 'FigureHandle', customPlotFig, 'Axes', cdfHitRateAx);
+                PlotBarResponse(BpodSystem.Data, 'FigureHandle', customPlotFig, 'Axes', barResponseAx);
+                PlotHitResponseRate(BpodSystem.Data, 'FigureHandle', customPlotFig, 'Axes', responseRateAx);
             catch ME
                 % Silent error handling - don't let plot errors interrupt the protocol
                 disp(['Plot update error: ' ME.message]);
@@ -339,13 +373,17 @@ function SwitchWhenNCorrect()
                 ~isnan(BpodSystem.Data.RawEvents.Trial{i}.States.LeftReward(1));
             rightRewardVisited = isfield(BpodSystem.Data.RawEvents.Trial{i}.States, 'RightReward') && ...
                 ~isnan(BpodSystem.Data.RawEvents.Trial{i}.States.RightReward(1));
+            leftCorrectNoRewardVisited = isfield(BpodSystem.Data.RawEvents.Trial{i}.States, 'LeftCorrectNoReward') && ...
+                ~isnan(BpodSystem.Data.RawEvents.Trial{i}.States.LeftCorrectNoReward(1));
+            rightCorrectNoRewardVisited = isfield(BpodSystem.Data.RawEvents.Trial{i}.States, 'RightCorrectNoReward') && ...
+                ~isnan(BpodSystem.Data.RawEvents.Trial{i}.States.RightCorrectNoReward(1));
             if leftRewardVisited || rightRewardVisited
                 nRewards = nRewards + 1;
             end
             % Count hits (correct responses, excluding catch trials)
             if BpodSystem.Data.IsCatchTrial(i)
                 nCatchTrials = nCatchTrials + 1;
-            elseif leftRewardVisited || rightRewardVisited
+            elseif leftRewardVisited || rightRewardVisited || leftCorrectNoRewardVisited || rightCorrectNoRewardVisited
                 nHits = nHits + 1;
             end
         end
@@ -447,18 +485,6 @@ function [sma, S] = PrepareStateMachine(S, LeftRightSeq, CalTable, H, currentSid
     ResWin = S.GUI.ResWin;
     CutOff = S.GUI.CutOffPeriod;
     
-    % Convert CorrectSide to response direction
-    if correctSide == 1
-        correctResponse = 'left';
-    elseif correctSide == 2
-        correctResponse = 'right';
-    elseif correctSide == 3
-        correctResponse = 'boundary'; % Special case for boundary frequency
-    else
-        correctResponse = 'left'; % Default fallback
-    end
-     
-
     % Check if it is a catch trial
     % isCatchTrial = false;
     if strcmp(char(currentStimRow.MMType), 'OO')
@@ -500,74 +526,48 @@ function [sma, S] = PrepareStateMachine(S, LeftRightSeq, CalTable, H, currentSid
     
     % Add states
     % Ready state under different conditions
-    if ITIBefore-QuietTime > 0
+    if ITIBefore > QuietTime
         sma = AddState(sma, 'Name', 'Ready', ...
             'Timer', ITIBefore-QuietTime, ...
             'StateChangeConditions', {'Tup', 'NoLick'}, ...
             'OutputActions', {'GlobalTimerTrig', 1});
-        sma = AddState(sma, 'Name', 'NoLick', ...
-            'Timer', QuietTime, ...
-            'StateChangeConditions', {'Condition1', 'ResetNoLick1','Condition3', 'ResetNoLick2', 'Tup', 'Stimulus','Condition5', 'Stimulus'}, ...
-            'OutputActions', {});
-        sma = AddState(sma, 'Name', 'ResetNoLick1', ...
-            'Timer', 0, ...
-            'StateChangeConditions', {'Condition2', 'NoLick','Condition5', 'Stimulus'}, ...
-            'OutputActions', {});
-        sma = AddState(sma, 'Name', 'ResetNoLick2', ...
-            'Timer', 0, ...
-            'StateChangeConditions', {'Condition4', 'NoLick','Condition5', 'Stimulus'}, ...
-            'OutputActions', {});
     else
         sma = AddState(sma, 'Name', 'Ready', ...
             'Timer', ITIBefore, ...
             'StateChangeConditions', {'Condition1', 'ResetNoLick1','Condition3', 'ResetNoLick2','Tup', 'Stimulus'}, ...
             'OutputActions', {'GlobalTimerTrig', 1});
-        sma = AddState(sma, 'Name', 'NoLick', ...
-            'Timer', QuietTime, ...
-            'StateChangeConditions', {'Condition1', 'ResetNoLick1', 'Condition3', 'ResetNoLick2','Tup', 'Stimulus'}, ...
-            'OutputActions', {});
-        sma = AddState(sma, 'Name', 'ResetNoLick1', ...
-            'Timer', 0, ...
-            'StateChangeConditions', {'Condition2', 'NoLick','Condition5', 'Stimulus'}, ...
-            'OutputActions', {});
-        sma = AddState(sma, 'Name', 'ResetNoLick2', ...
-            'Timer', 0, ...
-            'StateChangeConditions', {'Condition4', 'NoLick','Condition5', 'Stimulus'}, ...
-            'OutputActions', {});
     end
+    sma = AddState(sma, 'Name', 'NoLick', ...
+        'Timer', QuietTime, ...
+        'StateChangeConditions', {'Condition1', 'ResetNoLick1', 'Condition3', 'ResetNoLick2', ...
+            'Tup', 'Stimulus', 'Condition5', 'Stimulus'}, ...
+        'OutputActions', {});
+    sma = AddState(sma, 'Name', 'ResetNoLick1', ...
+        'Timer', 0, ...
+        'StateChangeConditions', {'Condition2', 'NoLick', 'Condition5', 'Stimulus'}, ...
+        'OutputActions', {});
+    sma = AddState(sma, 'Name', 'ResetNoLick2', ...
+        'Timer', 0, ...
+        'StateChangeConditions', {'Condition4', 'NoLick', 'Condition5', 'Stimulus'}, ...
+        'OutputActions', {});
 
     % The timer begins at the stimulus state, the duration is Stimulus+ITI
     sma = SetGlobalTimer(sma, 'TimerID', 2, 'Duration', TimerDuration); 
 
-    % Stimulus state - plays stimulus until animal licks correct side
+    responseSide = correctSide;
     if isCatchTrial
-        % Catch trial - no response expected, just play stimulus for fixed duration
-        sma = AddState(sma, 'Name', 'Stimulus', ...
-            'Timer', 0.2, ... % Fixed duration for catch trials
-            'StateChangeConditions', {'Tup', 'WaitToFinish'}, ...
-                        'OutputActions', {'HiFi1', ['P' playSlot-1],'GlobalTimerTrig', 2});
-    else
-        % Regular trial - stimulus plays until correct lick
-        if strcmp(correctResponse, 'left')
-            % Left is correct - only respond to left lick (BNC1High)
-            sma = AddState(sma, 'Name', 'Stimulus', ...
-                'Timer', ResWin, ... % Response window
-                'StateChangeConditions', {'BNC1High', 'LeftReward', 'BNC2High', 'WaitToFinish', 'Tup', 'WaitToFinish','Condition6', 'LeftReward'}, ...
-                                'OutputActions', {'HiFi1', ['P' playSlot-1],'GlobalTimerTrig', 2});
-        elseif strcmp(correctResponse, 'right')
-            % Right is correct - only respond to right lick (BNC2High)
-            sma = AddState(sma, 'Name', 'Stimulus', ...
-                'Timer', ResWin, ... 
-                'StateChangeConditions', {'BNC1High', 'WaitToFinish', 'BNC2High', 'RightReward', 'Tup', 'WaitToFinish','Condition6', 'RightReward'}, ...
-                                'OutputActions', {'HiFi1', ['P' playSlot-1],'GlobalTimerTrig', 2});
-        elseif strcmp(correctResponse, 'boundary')
-            % Boundary frequency - both sides are correct
-            sma = AddState(sma, 'Name', 'Stimulus', ...
-                'Timer', ResWin, ... 
-                'StateChangeConditions', {'BNC1High', 'LeftReward', 'BNC2High', 'RightReward', 'Tup', 'WaitToFinish'}, ...
-                                'OutputActions', {'HiFi1', ['P' playSlot-1],'GlobalTimerTrig', 2});
-        end   
+        responseSide = 0;
     end
+    rewarded = logical(currentStimRow.Rewarded(1));
+    sma = AddState(sma, 'Name', 'Stimulus', ...
+        'Timer', ResWin, ...
+        'StateChangeConditions', CategorizationStimulusTransitions(responseSide, rewarded), ...
+        'OutputActions', {'HiFi1', ['P' playSlot-1], 'GlobalTimerTrig', 2});
+
+    sma = AddState(sma, 'Name', 'LeftCorrectNoReward', ...
+        'Timer', 0, 'StateChangeConditions', {'Tup', 'WaitToFinish'}, 'OutputActions', {});
+    sma = AddState(sma, 'Name', 'RightCorrectNoReward', ...
+        'Timer', 0, 'StateChangeConditions', {'Tup', 'WaitToFinish'}, 'OutputActions', {});
     % Left reward state - always reward for correct left lick
         sma = AddState(sma, 'Name', 'LeftReward', ...
             'Timer', LeftValveTime, ...
