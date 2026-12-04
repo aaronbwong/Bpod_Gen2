@@ -305,7 +305,18 @@ function Categorization()
         end
         
         % Display trial info with configuration
-        disp(currentStimRow);
+        for k = 1:width(currentStimRow)
+            param = currentStimRow{1,k};
+            while iscell(param)
+                param = param{1};
+            end
+            if ischar(param) || isstring(param)
+                fprintf('%s: %s\t', currentStimRow.Properties.VariableNames{k}, param);
+            else
+                fprintf('%s: %g\t', currentStimRow.Properties.VariableNames{k}, param);
+            end
+        end
+        fprintf('\n');
         
         % Load the sound wave into BpodHiFi
         % Alternate between two HiFi buffers so loading the next trial never overwrites a sound still playing

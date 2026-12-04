@@ -7,8 +7,8 @@ function StimTable = GenStimSeq(StimParams)
 
 if isfield(StimParams, 'Stimuli')
     StimTable = GenStimSeqFromTable(StimParams);
-    % assignin('base', 'StimTable', StimTable);
-    % disp('StimTable has been generated and saved to workspace');
+    assignin('base', 'StimTable', StimTable);
+    disp('StimTable has been generated and saved to workspace');
     return;
 end
 
